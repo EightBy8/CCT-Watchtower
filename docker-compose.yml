@@ -1,0 +1,19 @@
+services:
+  watchtower:
+    build: .
+    image: cct-watchtower:latest
+    container_name: cct-watchtower
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - watchtower-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  watchtower-data:

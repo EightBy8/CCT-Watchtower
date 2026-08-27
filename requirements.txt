@@ -1,4 +1,4 @@
-aiohttp
-discord.py
-python-dotenv
-colorama
+aiohttp>=3.9
+discord.py>=2.4
+python-dotenv>=1.0
+colorama>=0.4.6

@@ -1,9 +1,20 @@
-# .gitignore
-
-.vscode
+# Environments
 .env
-
+.venv
 venv
-__pycache__
 
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
 
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.vscode/
+.idea/
+
+# Runtime state
+data/

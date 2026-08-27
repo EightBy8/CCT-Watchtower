@@ -67,30 +67,6 @@ Invite the bot with the `bot` and `applications.commands` scopes, and give it
 **View Channel** and **Send Messages** in the target channel. No privileged
 intents are needed — the bot never reads message content.
 
-## Project layout
-
-```
-src/watchtower/
-├── __main__.py           # entry point: python -m watchtower
-├── bot.py                # Bot subclass; owns the store, API client, announcer
-├── config.py             # environment -> Settings
-├── logging_setup.py      # colourised stdlib logging
-├── health.py             # heartbeat file for the container healthcheck
-├── cogs/
-│   ├── ctf.py            # slash commands
-│   └── scheduler.py      # weekly loop + heartbeat
-├── services/
-│   ├── ctftime.py        # CTFtime API client
-│   ├── models.py         # CTFEvent
-│   ├── formatting.py     # event -> Discord message text
-│   └── announcer.py      # resolve destination, fetch, post
-└── storage/
-    ├── database.py       # SQLite connection + schema migrations
-    └── guild_config.py   # per-guild settings, cached in memory
-```
-
-Adding a command means adding a method to `cogs/ctf.py`; adding a background
-job means a new cog listed in `bot.EXTENSIONS`.
 
 ## Development
 
@@ -115,6 +91,14 @@ thread so the event loop never blocks on disk. The schema is versioned through
 `storage/database.py` and bump `SCHEMA_VERSION`. Migrations run automatically on
 startup, and a database newer than the running build is refused rather than
 downgraded.
+
+### Announcing
+
+`Announcer.announce()` is the only entry point for posting a roundup, used by
+both `/fetch` and the weekly scheduler. It returns an `AnnouncementResult`
+rather than raising, so neither caller repeats the same error handling and the
+two cannot drift apart in what they report. Failures are tagged `user_fixable`,
+which is what decides whether the reply is a warning or an error.
 
 ### Scheduling
 

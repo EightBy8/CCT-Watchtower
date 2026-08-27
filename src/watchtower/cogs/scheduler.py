@@ -6,14 +6,11 @@ import asyncio
 import datetime as dt
 import logging
 
-import discord
 from discord.ext import commands, tasks
 
 from ..bot import Watchtower
 from ..config import EASTERN
 from ..health import heartbeat_path, write_heartbeat
-from ..services.announcer import AnnouncerError
-from ..services.ctftime import CTFTimeError
 
 log = logging.getLogger(__name__)
 
@@ -70,20 +67,21 @@ class SchedulerCog(commands.Cog):
         log.info("Scheduler armed; next check at %s", self.daily_check.next_iteration)
 
     async def announce_all(self) -> None:
-        """Post the roundup to every guild that has it enabled."""
+        """Post the roundup to every guild that has it enabled.
+
+        Announcer.announce already logs and absorbs per-guild failures, so one
+        broken guild cannot stop the rest of the run.
+        """
+        attempted = 0
         posted = 0
         for guild in self.bot.guilds:
             if not self.bot.store.get(guild.id).enabled:
                 continue
-            try:
-                await self.bot.announcer.post_to_guild(guild)
-                posted += 1
-            except AnnouncerError as exc:
-                log.warning("Skipping guild %s (%s): %s", guild.name, guild.id, exc)
-            except (CTFTimeError, discord.HTTPException) as exc:
-                log.error("Failed to post to guild %s (%s): %s", guild.name, guild.id, exc)
+            attempted += 1
+            result = await self.bot.announcer.announce(guild)
+            posted += int(result.ok)
 
-        log.info("Weekly announcement complete: %d/%d guild(s)", posted, len(self.bot.guilds))
+        log.info("Weekly announcement complete: %d/%d guild(s)", posted, attempted)
 
 
 async def setup(bot: Watchtower) -> None:

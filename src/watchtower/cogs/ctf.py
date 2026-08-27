@@ -9,10 +9,26 @@ from discord import app_commands
 from discord.ext import commands
 
 from ..bot import Watchtower
-from ..services.announcer import AnnouncerError
-from ..services.ctftime import CTFTimeError
+from ..services.announcer import AnnouncementResult, can_post_in
+from ..ui import embeds, messages
 
 log = logging.getLogger(__name__)
+
+
+def _result_embed(result: AnnouncementResult) -> discord.Embed:
+    """Render an announcement outcome, warning if the user can fix it."""
+    if result.ok:
+        return embeds.success(
+            messages.ANNOUNCEMENT_POSTED.format(
+                events=messages.events(result.event_count),
+                channel=result.channel_mention,
+            ),
+            title=messages.TITLE_ANNOUNCEMENT_POSTED,
+        )
+
+    failure = result.failure
+    build = embeds.warning if failure.user_fixable else embeds.error
+    return build(failure.message, title=failure.title)
 
 
 class CTFCog(commands.Cog):
@@ -27,12 +43,18 @@ class CTFCog(commands.Cog):
         error: app_commands.AppCommandError,
     ) -> None:
         if isinstance(error, app_commands.MissingPermissions):
-            message = "You need the **Administrator** permission to use this."
+            embed = embeds.warning(
+                messages.NEEDS_ADMINISTRATOR,
+                title=messages.TITLE_MISSING_PERMISSIONS,
+            )
         else:
             log.exception("Unhandled error in /%s", interaction.command, exc_info=error)
-            message = "Something went wrong. Check the bot logs for details."
+            embed = embeds.error(
+                messages.UNEXPECTED_ERROR,
+                title=messages.TITLE_UNEXPECTED_ERROR,
+            )
 
-        await _respond(interaction, message)
+        await _respond(interaction, embed)
 
     @app_commands.command(
         name="set_channel",
@@ -48,19 +70,26 @@ class CTFCog(commands.Cog):
     ) -> None:
         assert interaction.guild is not None  # guaranteed by guild_only
 
-        permissions = channel.permissions_for(interaction.guild.me)
-        if not (permissions.view_channel and permissions.send_messages):
-            await interaction.response.send_message(
-                f"⚠️ I cannot post in {channel.mention}. Grant me "
-                "**View Channel** and **Send Messages** there first.",
-                ephemeral=True,
+        if not can_post_in(channel, interaction.guild.me):
+            await _respond(
+                interaction,
+                embeds.warning(
+                    messages.CANNOT_POST_IN_CHANNEL.format(channel=channel.mention),
+                    title=messages.TITLE_CANNOT_POST,
+                ),
             )
             return
 
         await self.bot.store.update(interaction.guild.id, channel_id=channel.id)
-        await interaction.response.send_message(f"✅ Channel set to {channel.mention}")
         log.info(
             "Guild %s: channel set to #%s (%s)", interaction.guild.id, channel.name, channel.id
+        )
+        await _respond(
+            interaction,
+            embeds.success(
+                messages.CHANNEL_SET.format(channel=channel.mention),
+                title=messages.TITLE_CHANNEL_UPDATED,
+            ),
         )
 
     @app_commands.command(
@@ -84,39 +113,30 @@ class CTFCog(commands.Cog):
         )
 
         if role:
-            await interaction.response.send_message(
-                f"✅ Ping role set to {role.mention}",
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
             log.info("Guild %s: ping role set to %s (%s)", interaction.guild.id, role.name, role.id)
+            description = messages.PING_ROLE_SET.format(role=role.mention)
         else:
-            await interaction.response.send_message("✅ Ping role cleared. No one will be pinged.")
             log.info("Guild %s: ping role cleared", interaction.guild.id)
+            description = messages.PING_ROLE_CLEARED
+
+        await _respond(
+            interaction,
+            embeds.success(description, title=messages.TITLE_PING_UPDATED),
+        )
 
     @app_commands.command(
         name="fetch",
-        description="Post the CTFs happening in the next 7 days right now",
+        description="Post the upcoming CTF roundup right now",
     )
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(administrator=True)
     async def fetch(self, interaction: discord.Interaction) -> None:
         assert interaction.guild is not None
 
+        # Fetching hits the network, which can exceed the 3s interaction deadline.
         await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            count = await self.bot.announcer.post_to_guild(interaction.guild)
-        except AnnouncerError as exc:
-            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
-            return
-        except (CTFTimeError, discord.HTTPException) as exc:
-            log.error("Fetch failed for guild %s: %s", interaction.guild.id, exc)
-            await interaction.followup.send(
-                "⚠️ Could not reach CTFtime right now. Try again shortly.",
-                ephemeral=True,
-            )
-            return
-
-        await interaction.followup.send(f"✅ Posted {count} event(s).", ephemeral=True)
+        result = await self.bot.announcer.announce(interaction.guild)
+        await _respond(interaction, _result_embed(result))
 
     @app_commands.command(
         name="config",
@@ -136,31 +156,49 @@ class CTFCog(commands.Cog):
         channel = interaction.guild.get_channel(channel_id) if channel_id else None
         role = interaction.guild.get_role(role_id) if role_id else None
 
-        lines = [
-            f"**Channel:** {channel.mention if channel else '_not set_'}",
-            f"**Ping role:** {role.mention if role else '_none_'}",
-            f"**Schedule:** weekly, {_weekday_name(settings.post_weekday)} "
-            f"at {settings.post_hour:02d}:{settings.post_minute:02d} ET",
-            f"**Lookahead:** {settings.lookahead_days} days",
-        ]
-        await interaction.response.send_message(
-            "\n".join(lines),
+        embed = embeds.info(title=messages.TITLE_SERVER_CONFIG)
+        embed.add_field(
+            name=messages.FIELD_CHANNEL,
+            value=channel.mention if channel else messages.VALUE_NOT_SET,
+            inline=False,
+        )
+        embed.add_field(
+            name=messages.FIELD_PING_ROLE,
+            value=role.mention if role else messages.VALUE_NO_PING,
+            inline=False,
+        )
+        embed.add_field(
+            name=messages.FIELD_SCHEDULE,
+            value=messages.VALUE_SCHEDULE.format(
+                weekday=messages.weekday_name(settings.post_weekday),
+                hour=settings.post_hour,
+                minute=settings.post_minute,
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name=messages.FIELD_LOOKAHEAD,
+            value=messages.VALUE_LOOKAHEAD.format(days=messages.days(settings.lookahead_days)),
+            inline=False,
+        )
+
+        await _respond(interaction, embed)
+
+
+async def _respond(interaction: discord.Interaction, embed: discord.Embed) -> None:
+    """Reply privately, whether or not the interaction was already deferred."""
+    if interaction.response.is_done():
+        await interaction.followup.send(
+            embed=embed,
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
-
-
-def _weekday_name(weekday: int) -> str:
-    names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-    return names[weekday % 7]
-
-
-async def _respond(interaction: discord.Interaction, message: str) -> None:
-    """Reply whether or not the interaction has already been acknowledged."""
-    if interaction.response.is_done():
-        await interaction.followup.send(message, ephemeral=True)
     else:
-        await interaction.response.send_message(message, ephemeral=True)
+        await interaction.response.send_message(
+            embed=embed,
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
 
 async def setup(bot: Watchtower) -> None:

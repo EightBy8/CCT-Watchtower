@@ -68,7 +68,7 @@ def test_the_lookahead_window_is_pluralised():
     assert "1 day" in embeds.roundup([], days=1)[0].description
 
 
-def event_fields(embed: discord.Embed) -> list[discord.embeds.EmbedField]:
+def event_fields(embed: discord.Embed) -> list:
     """The real event fields, with the blank spacers filtered out."""
     return [f for f in embed.fields if f.name != embeds.FIELD_SPACER]
 

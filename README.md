@@ -38,7 +38,7 @@ across rebuilds. To upgrade: `docker compose up -d --build`.
 ## Quick start (local)
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
+python3.14 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 pip install -e .
 cp .env.example .env      # then fill in DISCORD_TOKEN
@@ -77,10 +77,14 @@ ruff format .   # format
 ```
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull
-request: lint and format checks, the test suite on Python 3.11 through 3.14,
-and a Docker build whose image is smoke-tested for a clean startup failure on a
-missing token, a failing healthcheck on a cold volume, and a database that
-initialises on a mounted volume as the unprivileged user.
+request: lint and format checks, the test suite, and a Docker build whose image
+is smoke-tested for a clean startup failure on a missing token, a failing
+healthcheck on a cold volume, and a database that initialises on a mounted
+volume as the unprivileged user.
+
+The project targets a single Python version, **3.14**, set once as
+`PYTHON_VERSION` in the workflow and pinned to the same version in the
+Dockerfile.
 
 ### Storage
 

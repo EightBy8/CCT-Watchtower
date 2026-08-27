@@ -14,6 +14,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # The single supported Python version; the Dockerfile pins the same one.
+  PYTHON_VERSION: "3.14"
+
 jobs:
   lint:
     name: Lint
@@ -23,7 +27,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: requirements-dev.txt
 
@@ -37,18 +41,14 @@ jobs:
         run: ruff format --check --diff .
 
   test:
-    name: Test (Python ${{ matrix.python-version }})
+    name: Test
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: requirements-dev.txt
 
